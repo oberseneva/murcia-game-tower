@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Мурсия — Колокольня собора (v21)</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Font Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: 'Inter', sans-serif;
+      background: radial-gradient(circle at 50% 24%, #2d4454 0%, #15222c 55%, #070c11 100%);
+      color: #f8f0df;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #game-canvas:active {
+      cursor: grabbing;
+    }
+    /* Визуальный ориентир безопасной зоны от системных свайпов с краёв */
+    #edge-safe-frame {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 32px;
+      right: 32px;
+      pointer-events: none;
+      border-left: 1px solid rgba(226, 186, 108, 0.14);
+      border-right: 1px solid rgba(226, 186, 108, 0.14);
+      z-index: 5;
+    }
+    .brass-panel {
+      background: linear-gradient(145deg, rgba(38, 28, 18, 0.86), rgba(14, 10, 7, 0.92));
+      border: 1px solid rgba(226, 186, 108, 0.44);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 236, 188, 0.16);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .brass-btn {
+      background: linear-gradient(180deg, rgba(96, 72, 42, 0.95), rgba(46, 34, 21, 0.97));
+      border: 1px solid rgba(228, 188, 112, 0.56);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 238, 196, 0.24);
+      transition: transform 0.12s ease, filter 0.15s ease, border-color 0.15s ease;
+    }
+    .brass-btn:hover {
+      filter: brightness(1.12);
+      border-color: rgba(250, 218, 146, 0.9);
+    }
+    .brass-btn:active {
+      transform: scale(0.95);
+    }
+    .brass-btn.active {
+      background: linear-gradient(180deg, #d49f43, #8f631d);
+      color: #fffaf0;
+      border-color: #fbe29e;
+    }
+    .toast-anim {
+      animation: fadeSlide 0.2s ease-out;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translate(-50%, -8px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    #respawn-flash {
+      pointer-events: none;
+      transition: opacity 0.2s ease-out;
+    }
+      /* Стартовая плашка о колокольне собора Мурсии */
+    #intro-modal {
+      background: radial-gradient(circle at 50% 20%, rgba(45, 68, 84, 0.72), rgba(7, 12, 17, 0.92));
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .intro-photo-frame {
+      border: 1px solid rgba(226, 186, 108, 0.45);
+      background: rgba(10, 8, 6, 0.65);
+    }
+    .intro-photo-frame img {
+      display: block;
+      width: 100%;
+      max-height: 220px;
+      object-fit: cover;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Визуальный ориентир безопасной зоны (отступ 32px от краёв) -->
+  <div id="edge-safe-frame"></div>
+
+  <!-- Вспышка быстрого респавна -->
+  <div id="respawn-flash" class="fixed inset-0 z-10 bg-amber-300/25 opacity-0"></div>
+
+  <!-- Стартовая плашка о колокольне собора Мурсии -->
+  <div id="intro-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="brass-panel rounded-3xl p-5 sm:p-7 max-w-md w-full border border-amber-400/50 my-auto">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-extrabold tracking-wider text-amber-300 uppercase">Мурсия · Испания</span>
+        <span class="text-[11px] font-semibold text-emerald-300">8 ярусов</span>
+      </div>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-bold text-amber-100 leading-snug">Колокольня собора Мурсии</h1>
+      <p class="mt-2.5 text-xs sm:text-sm text-amber-100/85 leading-relaxed">
+        Одна из самых узнаваемых башен юго-востока Испании (строилась с XVI по XVIII век в стилях ренессанс, барокко и рококо). Её ярусы постепенно сужаются вверх и венчаются куполом с фонарём — именно эта архитектура легла в основу 8 ярусов в игре.
+      </p>
+      <button id="btn-start-game" class="brass-btn active mt-5 w-full rounded-2xl py-3 text-sm font-semibold text-amber-50">
+        Начать игру
+      </button>
+    </div>
+  </div>
+
+  <!-- Верхний HUD (без таймера, безопасные отступы от краёв) -->
+  <header class="fixed top-0 left-0 right-0 z-20 px-10 py-3 sm:px-12 sm:py-4 flex items-start justify-between gap-2 pointer-events-none">
+    <div class="brass-panel rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 pointer-events-auto min-w-[208px]">
+      <div class="flex items-center justify-between gap-4">
+        <span class="text-[11px] font-extrabold tracking-wider text-amber-300 uppercase">МУРСИЯ · 8 ЯРУСОВ</span>
+        <span id="floor-badge" class="text-[11px] font-bold text-emerald-300 tabular-nums">Ярус 1 / 8</span>
+      </div>
+      <div class="mt-1.5 w-full h-1.5 rounded-full bg-black/55 overflow-hidden border border-amber-400/25">
+        <div id="progress-bar" class="h-full w-[12.5%] rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-400 transition-all duration-300"></div>
+      </div>
+      <div class="mt-2 flex items-center justify-end gap-3 text-xs sm:text-sm">
+        <span class="font-bold text-yellow-300 tabular-nums">🍋 <span id="lemon-text">0 / 8</span></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-reset" class="brass-btn rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-100 flex items-center gap-1.5">
+        <span>↻</span>
+        <span>Сброс</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Короткие уведомления -->
+  <div id="toast" class="fixed top-28 left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden">
+    <div id="toast-inner" class="brass-panel toast-anim rounded-full px-4 py-1.5 text-xs sm:text-sm font-medium text-amber-100 whitespace-nowrap"></div>
+  </div>
+
+  <!-- Подсказка управления -->
+  <footer class="fixed bottom-0 left-0 right-0 z-20 p-2.5 sm:p-4 flex justify-center pointer-events-none">
+    <div id="controls-hint" class="brass-panel rounded-full px-3.5 py-1 text-[10px] sm:text-xs text-amber-100/85 text-center">
+      1 палец / ЛКМ — наклон/вращение (без инерции) · щипок / колесо — зум
+    </div>
+  </footer>
+
+  <!-- Экран победы (без таймера) -->
+  <div id="victory-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="brass-panel rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center border border-emerald-400/50">
+      <div class="text-4xl mb-2">🏆</div>
+      <h2 class="text-xl sm:text-2xl font-bold text-emerald-300">Купол Мурсии покорён!</h2>
+      <p class="mt-1 text-sm text-amber-100/85">Все 8 ярусов пройдены</p>
+      <div class="mt-5 flex justify-center">
+        <div class="rounded-2xl bg-black/35 border border-amber-400/25 px-8 py-3">
+          <div class="text-[11px] uppercase tracking-wider text-amber-200/70">Лимоны</div>
+          <div id="victory-lemons" class="mt-1 text-lg font-bold text-yellow-300 tabular-nums">0 / 8</div>
+        </div>
+      </div>
+      <div class="mt-4 intro-photo-frame rounded-2xl overflow-hidden">
+        <img src="murcia-cathedral-tower.jpg" alt="Колокольня Кафедрального собора Мурсии" onerror="this.parentElement.style.display='none';" />
+      </div>
+      <button id="btn-play-again" class="brass-btn active mt-5 w-full rounded-2xl py-3 text-sm font-semibold">
+        Пройти заново
+      </button>
+    </div>
+  </div>
+
+  <!-- Модальное окно подтверждения выхода -->
+  <div id="exit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="brass-panel rounded-3xl p-6 max-w-xs w-full text-center border border-amber-400/50">
+      <div class="text-3xl mb-2">⚠️</div>
+      <h2 class="text-lg sm:text-xl font-bold text-amber-200">Точно выйти?</h2>
+      <p class="mt-1.5 text-xs sm:text-sm text-amber-100/80">Весь прогресс автоматически сохранён</p>
+      <div class="mt-5 flex items-center gap-3">
+        <button id="btn-exit-no" class="brass-btn active flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold">
+          Нет, остаться
+        </button>
+        <button id="btn-exit-yes" class="brass-btn flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold text-amber-100">
+          Да, выйти
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. СЦЕНА, РЕНДЕРЕР И СРЕДИЗЕМНОМОРСКИЙ СВЕТ (ПАЛИТРА v12)
+      // ============================================================
+      const canvas = document.getElementById('game-canvas');
+      const toastEl = document.getElementById('toast');
+      const toastInner = document.getElementById('toast-inner');
+      let toastTimer = null;
+
+      function showToast(msg) {
+        if (!toastEl || !toastInner) return;
+        toastInner.textContent = msg;
+        toastEl.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 1600);
+      }
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 200);
+
+      scene.add(new THREE.HemisphereLight(0xfff1d6, 0x223642, 0.98));
+
+      const sunLight = new THREE.DirectionalLight(0xffe4b8, 1.9);
+      sunLight.position.set(14, 22, 15);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 2;
+      sunLight.shadow.camera.far = 56;
+      const sb = 13;
+      sunLight.shadow.camera.left = -sb;
+      sunLight.shadow.camera.right = sb;
+      sunLight.shadow.camera.top = sb;
+      sunLight.shadow.camera.bottom = -sb;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      const rimLight = new THREE.DirectionalLight(0x4fc7d0, 0.8);
+      rimLight.position.set(-14, 8, -13);
+      scene.add(rimLight);
+
+      const underLight = new THREE.PointLight(0xffb463, 0.72, 28);
+      underLight.position.set(0, -8, 5);
+      scene.add(underLight);
+
+      const sphereGroup = new THREE.Group();
+      scene.add(sphereGroup);
+
+      // ============================================================
+      // 2. ПРОЦЕДУРНЫЕ ТЕКСТУРЫ (КЛАДКА, ТЕРРАКОТА, ДЕРЕВО, ЧАСЫ)
+      // ============================================================
+      function createAshlarTexture(baseHex, lineHex, shadeHex) {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 256, 256);
+        const rows = 8, rh = 256 / rows;
+        for (let r = 0; r < rows; r++) {
+          const cols = 4, cw = 256 / cols, off = (r % 2) * (cw / 2);
+          for (let col = -1; col <= cols; col++) {
+            const x = col * cw + off, y = r * rh;
+            ctx.fillStyle = shadeHex;
+            ctx.globalAlpha = 0.06 + Math.random() * 0.14;
+            ctx.fillRect(x + 2, y + 2, cw - 4, rh - 4);
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = lineHex; ctx.lineWidth = 2;
+            ctx.strokeRect(x, y, cw, rh);
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createTerracottaTrackTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#bf6f40'; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 64; i++) {
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(128,60,26,0.16)' : 'rgba(235,175,120,0.12)';
+          ctx.fillRect(0, i * 4, 256, 2);
+        }
+        ctx.strokeStyle = 'rgba(92,42,18,0.26)'; ctx.lineWidth = 3;
+        for (let x = 0; x <= 256; x += 64) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createWoodTrackTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#a87643'; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 48; i++) {
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(72,44,18,0.16)' : 'rgba(225,180,120,0.12)';
+          ctx.fillRect(0, i * 5.3, 256, 3);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createTurquoiseTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1f9196'; ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 3;
+        for (let x = 0; x < 256; x += 32) {
+          for (let y = 0; y < 256; y += 32) ctx.strokeRect(x, y, 32, 32);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createArchWindowTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 192;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#d8b279'; ctx.fillRect(0, 0, 128, 192);
+        ctx.fillStyle = '#241a12';
+        ctx.beginPath();
+        ctx.arc(64, 72, 34, Math.PI, 0);
+        ctx.lineTo(98, 174); ctx.lineTo(30, 174); ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#9c7341'; ctx.lineWidth = 6; ctx.stroke();
+        ctx.strokeStyle = '#6b4d2a'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(64, 40); ctx.lineTo(64, 174); ctx.moveTo(30, 108); ctx.lineTo(98, 108); ctx.stroke();
+        return new THREE.CanvasTexture(c);
+      }
+
+      function createClockTexture() {
+        const c = document.createElement('canvas');
+        c.width = 160; c.height = 160;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#faf1da';
+        ctx.beginPath(); ctx.arc(80, 80, 72, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#966b25'; ctx.lineWidth = 10; ctx.stroke();
+        ctx.strokeStyle = '#2a1e10'; ctx.lineWidth = 4;
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6;
+          ctx.beginPath(); ctx.moveTo(80 + Math.cos(a) * 48, 80 + Math.sin(a) * 48); ctx.lineTo(80 + Math.cos(a) * 62, 80 + Math.sin(a) * 62); ctx.stroke();
+        }
+        ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(80, 80); ctx.lineTo(80, 34); ctx.moveTo(80, 80); ctx.lineTo(118, 80); ctx.stroke();
+        ctx.fillStyle = '#966b25'; ctx.beginPath(); ctx.arc(80, 80, 7, 0, Math.PI * 2); ctx.fill();
+        return new THREE.CanvasTexture(c);
+      }
+
+      const matStoneOchre = new THREE.MeshStandardMaterial({ map: createAshlarTexture('#d8b074', '#a8814a', '#9e723d'), roughness: 0.78, metalness: 0.05 });
+      const matStoneWarm = new THREE.MeshStandardMaterial({ map: createAshlarTexture('#c99457', '#946636', '#8a5528'), roughness: 0.76, metalness: 0.06 });
+      const matTerraWall = new THREE.MeshStandardMaterial({ map: createAshlarTexture('#be7345', '#8a4c28', '#783c1c'), roughness: 0.72, metalness: 0.08 });
+      const matStoneDark = new THREE.MeshStandardMaterial({ color: 0x8f6b41, roughness: 0.85, metalness: 0.06 });
+      const matTrackTerra = new THREE.MeshStandardMaterial({ map: createTerracottaTrackTexture(), roughness: 0.65, metalness: 0.08 });
+      const matTrackWood = new THREE.MeshStandardMaterial({ map: createWoodTrackTexture(), roughness: 0.62, metalness: 0.08 });
+      const matTrackTurq = new THREE.MeshStandardMaterial({ map: createTurquoiseTexture(), roughness: 0.36, metalness: 0.16 });
+      const matRailTerra = new THREE.MeshStandardMaterial({ color: 0x7d3c1b, roughness: 0.62, metalness: 0.12 });
+      const matRailWood = new THREE.MeshStandardMaterial({ color: 0x6b4320, roughness: 0.6, metalness: 0.12 });
+      const matRailTurq = new THREE.MeshStandardMaterial({ color: 0x13595d, roughness: 0.42, metalness: 0.22 });
+      const matBrass = new THREE.MeshStandardMaterial({ color: 0xdcb056, roughness: 0.24, metalness: 0.92 });
+      const matDarkBrass = new THREE.MeshStandardMaterial({ color: 0x785522, roughness: 0.38, metalness: 0.82 });
+      const matBronze = new THREE.MeshStandardMaterial({ color: 0x5c442d, roughness: 0.34, metalness: 0.86 });
+      const matWindow = new THREE.MeshStandardMaterial({ map: createArchWindowTexture(), roughness: 0.82 });
+      const matClockFace = new THREE.MeshBasicMaterial({ map: createClockTexture() });
+      const matSea = new THREE.MeshStandardMaterial({ color: 0x1b8d9c, roughness: 0.16, metalness: 0.28, transparent: true, opacity: 0.88 });
+      const matFoliage = new THREE.MeshStandardMaterial({ color: 0x357a43, roughness: 0.82 });
+      const matLemon = new THREE.MeshStandardMaterial({ color: 0xfad824, emissive: 0xa67700, emissiveIntensity: 0.58, roughness: 0.2, metalness: 0.15 });
+      const matGate = new THREE.MeshStandardMaterial({ color: 0xb8862e, emissive: 0x422605, emissiveIntensity: 0.32, roughness: 0.32, metalness: 0.88 });
+      const matMovingBridge = new THREE.MeshStandardMaterial({ color: 0xd4a448, roughness: 0.32, metalness: 0.65 });
+      const matWindZone = new THREE.MeshStandardMaterial({ color: 0x26c6da, emissive: 0x0e6e7d, emissiveIntensity: 0.34, transparent: true, opacity: 0.18, depthWrite: false });
+      const matLift = new THREE.MeshStandardMaterial({ color: 0x36c7bd, emissive: 0x0d5c57, emissiveIntensity: 0.52, roughness: 0.28, metalness: 0.7 });
+      const matTrampoline = new THREE.MeshStandardMaterial({ color: 0xf5b935, emissive: 0x995f00, emissiveIntensity: 0.56, roughness: 0.25, metalness: 0.8 });
+      const matFragile = new THREE.MeshStandardMaterial({ color: 0xc29378, roughness: 0.88, metalness: 0.05 });
+      const matPortal = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, emissive: 0x6d28d9, emissiveIntensity: 0.88, roughness: 0.2, metalness: 0.8 });
+      const matMagnet = new THREE.MeshStandardMaterial({ color: 0xd94848, emissive: 0x7a1616, emissiveIntensity: 0.52, roughness: 0.28, metalness: 0.84 });
+
+      // ============================================================
+      // 3. ГЕОДЕЗИЧЕСКАЯ СТЕКЛЯННАЯ И ЛАТУННАЯ СФЕРА
+      // ============================================================
+      const SPHERE_RADIUS = 8.45;
+      sphereGroup.add(new THREE.Mesh(
+        new THREE.SphereGeometry(SPHERE_RADIUS, 44, 32),
+        new THREE.MeshPhysicalMaterial({ color: 0xe6f8fa, transparent: true, opacity: 0.06, roughness: 0.05, metalness: 0.05, reflectivity: 0.9, depthWrite: false })
+      ));
+      const geoCage = new THREE.IcosahedronGeometry(SPHERE_RADIUS + 0.06, 1);
+      sphereGroup.add(new THREE.LineSegments(
+        new THREE.EdgesGeometry(geoCage),
+        new THREE.LineBasicMaterial({ color: 0xd4a952, transparent: true, opacity: 0.48 })
+      ));
+      const posAttr = geoCage.attributes.position;
+      const seenVerts = new Set();
+      const jointGeo = new THREE.SphereGeometry(0.11, 8, 8);
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i), vy = posAttr.getY(i), vz = posAttr.getZ(i);
+        const key = `${vx.toFixed(1)},${vy.toFixed(1)},${vz.toFixed(1)}`;
+        if (seenVerts.has(key)) continue;
+        seenVerts.add(key);
+        const j = new THREE.Mesh(jointGeo, matBrass);
+        j.position.set(vx, vy, vz);
+        sphereGroup.add(j);
+      }
+      [0, Math.PI / 2].forEach((ry) => {
+        const h = new THREE.Mesh(new THREE.TorusGeometry(SPHERE_RADIUS + 0.05, 0.05, 8, 84), matDarkBrass);
+        h.rotation.y = ry; sphereGroup.add(h);
+      });
+      const eqHoop = new THREE.Mesh(new THREE.TorusGeometry(SPHERE_RADIUS + 0.05, 0.05, 8, 84), matBrass);
+      eqHoop.rotation.x = Math.PI / 2; sphereGroup.add(eqHoop);
+
+      // ============================================================
+      // 4. КОЛОКОЛЬНЯ СОБОРА МУРСИИ (5 ЯРУСОВ + КУПОЛ + ПЛОЩАДЬ + МОСТ)
+      // ============================================================
+      function addPilasters(parent, size, height, yCenter, mat) {
+        const half = size / 2;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(0.24, height + 0.04, 0.24), mat);
+          p.position.set(sx * half, yCenter, sz * half);
+          parent.add(p);
+        }
+      }
+      function addWindows4Sides(parent, halfDist, yCenter, w, h) {
+        const winGeo = new THREE.PlaneGeometry(w, h);
+        [[0, yCenter, halfDist + 0.015, 0], [0, yCenter, -halfDist - 0.015, Math.PI],
+         [halfDist + 0.015, yCenter, 0, Math.PI / 2], [-halfDist - 0.015, yCenter, 0, -Math.PI / 2]
+        ].forEach(([wx, wy, wz, ry]) => {
+          const m = new THREE.Mesh(winGeo, matWindow);
+          m.position.set(wx, wy, wz); m.rotation.y = ry; parent.add(m);
+        });
+      }
+
+      function buildTallMurciaTower() {
+        const tower = new THREE.Group();
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.8, 2.1), matStoneOchre);
+        b1.position.y = -4.0; b1.castShadow = true; b1.receiveShadow = true; tower.add(b1);
+        addPilasters(tower, 2.1, 2.8, -4.0, matStoneWarm);
+        addWindows4Sides(tower, 1.05, -4.1, 0.56, 1.08);
+        const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.2, 2.38), matStoneDark); c1.position.y = -2.56; tower.add(c1);
+
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(1.86, 2.5, 1.86), matStoneWarm);
+        b2.position.y = -1.25; b2.castShadow = true; b2.receiveShadow = true; tower.add(b2);
+        addPilasters(tower, 1.86, 2.5, -1.25, matStoneOchre);
+        addWindows4Sides(tower, 0.93, -1.25, 0.46, 0.96);
+        const c2 = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.2, 2.14), matStoneDark); c2.position.y = 0.04; tower.add(c2);
+
+        const b3 = new THREE.Mesh(new THREE.BoxGeometry(1.62, 2.4, 1.62), matTerraWall);
+        b3.position.y = 1.3; b3.castShadow = true; b3.receiveShadow = true; tower.add(b3);
+        addPilasters(tower, 1.62, 2.4, 1.3, matStoneOchre);
+        [[0, 1.35, 0.82, 0], [0, 1.35, -0.82, Math.PI], [0.82, 1.35, 0, Math.PI / 2], [-0.82, 1.35, 0, -Math.PI / 2]].forEach(([cx, cy, cz, ry]) => {
+          const face = new THREE.Mesh(new THREE.CircleGeometry(0.35, 24), matClockFace);
+          face.position.set(cx, cy, cz); face.rotation.y = ry; tower.add(face);
+        });
+        const c3 = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 1.9), matStoneOchre); c3.position.y = 2.54; tower.add(c3);
+
+        const belfryFloor = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.16, 1.56), matStoneWarm); belfryFloor.position.y = 2.68; tower.add(belfryFloor);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const col = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.55, 0.3), matStoneOchre);
+          col.position.set(sx * 0.56, 3.5, sz * 0.56); col.castShadow = true; tower.add(col);
+        }
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.08), matDarkBrass); beam.position.y = 3.92; tower.add(beam);
+        for (const bx of [-0.24, 0.24]) {
+          const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.2, 0.38, 14), matBronze);
+          bell.position.set(bx, 3.64, 0); tower.add(bell);
+        }
+        const c4 = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.18, 1.74), matStoneDark); c4.position.y = 4.3; tower.add(c4);
+
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const pb = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.26, 6), matStoneOchre);
+          pb.position.set(sx * 0.7, 4.52, sz * 0.7); tower.add(pb);
+          const pt = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.44, 6), matTerraWall);
+          pt.position.set(sx * 0.7, 4.86, sz * 0.7); tower.add(pt);
+        }
+
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.66, 0.85, 8), matStoneOchre);
+        drum.position.y = 4.78; drum.castShadow = true; tower.add(drum);
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.85, 0.08), matStoneDark);
+          rib.position.set(Math.cos(a) * 0.63, 4.78, Math.sin(a) * 0.63); rib.rotation.y = -a; tower.add(rib);
+        }
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.6, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), matTerraWall);
+        dome.position.y = 5.18; dome.castShadow = true; tower.add(dome);
+        for (let i = 0; i < 4; i++) {
+          const dRib = new THREE.Mesh(new THREE.TorusGeometry(0.605, 0.025, 6, 20, Math.PI), matBrass);
+          dRib.position.y = 5.18; dRib.rotation.y = (i * Math.PI) / 4; tower.add(dRib);
+        }
+        const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.42, 8), matStoneWarm); lantern.position.y = 5.88; tower.add(lantern);
+        const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.28, 8), matTerraWall); lanternCap.position.y = 6.2; tower.add(lanternCap);
+        const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.05), matBrass); crossV.position.y = 6.56; tower.add(crossV);
+        const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), matBrass); crossH.position.y = 6.64; tower.add(crossH);
+        sphereGroup.add(tower);
+      }
+      buildTallMurciaTower();
+
+      function buildRiverAndPlaza() {
+        const river = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 2.9, 0.22, 36), matSea);
+        river.position.set(0, -5.42, 0); sphereGroup.add(river);
+        const plaza = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.62, 0.36, 8), matStoneDark);
+        plaza.position.set(0, -5.2, 0); plaza.receiveShadow = true; sphereGroup.add(plaza);
+        const bridgeGrp = new THREE.Group(); bridgeGrp.position.set(0, -4.96, 2.95);
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.2, 0.96), matStoneOchre); deck.receiveShadow = true; bridgeGrp.add(deck);
+        for (const ax of [-0.95, 0.95]) {
+          const arch = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.13, 8, 18, Math.PI), matStoneWarm);
+          arch.position.set(ax, -0.36, 0); bridgeGrp.add(arch);
+        }
+        sphereGroup.add(bridgeGrp);
+      }
+      buildRiverAndPlaza();
+
+      // ============================================================
+      // 5. БЕСШОВНАЯ 8-ЯРУСНАЯ СПИРАЛЬ (1->2->3->4->5->6->7->8)
+      // ============================================================
+      const FLOOR_Y = [-4.2, -3.0, -1.8, -0.6, 0.6, 1.8, 3.0, 4.2];
+      const TRACK_H = 0.18;
+      const RAIL_T = 0.11;
+      const RAIL_H = 0.28;
+      const BALL_R = 0.23;
+
+      const worldGroup = new THREE.Group();
+      sphereGroup.add(worldGroup);
+
+      const activeSegments = [];
+      const checkpoints = [];
+      const lemons = [];
+      const buttons = [];
+      const lifts = [];
+      const trampolines = [];
+      const seesaws = [];
+      const windZones = [];
+      const windParticles = [];
+      const magnets = [];
+      const fragileTiles = [];
+      const portals = [];
+      const gates = [];
+      const floorBeacons = [];
+
+      function addSeg(seg) {
+        activeSegments.push(seg);
+        const grp = new THREE.Group();
+        grp.position.set(seg.x, seg.y, seg.z);
+
+        let fMat = matTrackTerra, rMat = matRailTerra;
+        if (seg.style === 'turquoise') { fMat = matTrackTurq; rMat = matRailTurq; }
+        else if (seg.style === 'wood') { fMat = matTrackWood; rMat = matRailWood; }
+
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(seg.w, TRACK_H, seg.d), fMat);
+        floor.receiveShadow = true; floor.castShadow = true; grp.add(floor);
+
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(seg.w + 0.05, 0.05, seg.d + 0.05), matDarkBrass);
+        trim.position.y = -TRACK_H / 2 - 0.02; grp.add(trim);
+
+        const r = seg.rails || {};
+        const addRail = (bw, bd, rx, rz) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(bw, RAIL_H, bd), rMat);
+          m.position.set(rx, TRACK_H / 2 + RAIL_H / 2, rz); m.castShadow = true; grp.add(m);
+        };
+        if (r.front) addRail(seg.w, RAIL_T, 0, -seg.d / 2 + RAIL_T / 2);
+        if (r.back)  addRail(seg.w, RAIL_T, 0, seg.d / 2 - RAIL_T / 2);
+        if (r.left)  addRail(RAIL_T, seg.d, -seg.w / 2 + RAIL_T / 2, 0);
+        if (r.right) addRail(RAIL_T, seg.d, seg.w / 2 - RAIL_T / 2, 0);
+        worldGroup.add(grp);
+      }
+
+      function addTransitionBeacon(floorNum, x, y, z, colorHex = 0x52f2d6) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.32, 0.5, 28),
+          new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(x, y + TRACK_H / 2 + 0.035, z);
+        worldGroup.add(ring);
+        floorBeacons.push({ floorNum, mesh: ring });
+      }
+
+      function addLemon(x, y, z) {
+        const g = new THREE.Group();
+        const ly = y + TRACK_H / 2 + 0.34;
+        g.position.set(x, ly, z);
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 14), matLemon);
+        body.scale.set(1.3, 0.92, 0.92); g.add(body);
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.19, 6), matFoliage);
+        leaf.position.set(0.17, 0.17, 0); leaf.rotation.z = -0.8; g.add(leaf);
+        worldGroup.add(g);
+        lemons.push({ mesh: g, baseY: ly, collected: false });
+      }
+
+      function addCheckpoint(floorNum, x, y, z) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.4, 0.044, 10, 26),
+          new THREE.MeshStandardMaterial({
+            color: floorNum === 1 ? 0x52f2a7 : 0xdcb056,
+            emissive: floorNum === 1 ? 0x1f8050 : 0x3b2a0a,
+            emissiveIntensity: 0.48, roughness: 0.28, metalness: 0.85
+          })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(x, y + TRACK_H / 2 + 0.04, z);
+        worldGroup.add(ring);
+        checkpoints.push({ floorNum, pos: new THREE.Vector3(x, y + TRACK_H / 2, z), floorY: y, reached: floorNum === 1, ring });
+      }
+
+      // === ЯРУС 1 (y = -4.2) ===
+      const y1 = FLOOR_Y[0];
+      addSeg({ x: -2.0, y: y1, z: 3.1, w: 2.2, d: 1.5, style: 'terracotta', rails: { left: true, back: true, front: true } });
+      addSeg({ x:  0.4, y: y1, z: 3.1, w: 2.8, d: 1.5, style: 'wood',       rails: { back: true } });
+      addSeg({ x:  2.95, y: y1, z: 3.1, w: 2.4, d: 1.5, style: 'terracotta', rails: { back: true, right: true } });
+      addLemon(0.6, y1, 3.1);
+      addCheckpoint(1, -2.0, y1, 3.1);
+      addTransitionBeacon(1, 2.95, y1, 2.55, 0x36f5e0);
+
+      // === ЛИФТ 1 -> 2 (расширенная площадка w: 2.0, d: 2.3) ===
+      const y2 = FLOOR_Y[1];
+      const lift1 = { x: 2.95, z: 1.6, w: 2.0, d: 2.3, minY: y1, maxY: y2, speed: 1.1 };
+      const liftMesh1 = new THREE.Mesh(new THREE.BoxGeometry(lift1.w, TRACK_H, lift1.d), matLift);
+      liftMesh1.position.set(lift1.x, lift1.minY, lift1.z); liftMesh1.castShadow = true; worldGroup.add(liftMesh1);
+      const liftSeg1 = { x: lift1.x, y: lift1.minY, z: lift1.z, w: lift1.w, d: lift1.d, rails: {} };
+      activeSegments.push(liftSeg1);
+      lifts.push({ mesh: liftMesh1, seg: liftSeg1, cfg: lift1 });
+      const liftCol1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.8, 10), matLift);
+      liftCol1.position.set(lift1.x + 1.06, (y1 + y2) / 2, lift1.z); worldGroup.add(liftCol1);
+
+      // === ЯРУС 2 (y = -3.0) ===
+      addSeg({ x: 3.0, y: y2, z: -0.25, w: 1.75, d: 2.5, style: 'turquoise',  rails: { right: true } });
+      addSeg({ x: 3.0, y: y2, z: -2.25, w: 1.85, d: 2.0, style: 'terracotta', rails: { right: true, front: true } });
+      addLemon(3.0, y2, -0.5);
+      addCheckpoint(2, 3.0, y2, 0.1);
+      addTransitionBeacon(2, 2.8, y2, -2.55, 0xfad824);
+
+      // === ЛИФТ 2 -> 3 ===
+      const y3 = FLOOR_Y[2];
+      const lift2 = { x: 2.5, z: -3.0, w: 1.7, d: 1.85, minY: y2, maxY: y3, speed: 1.15 };
+      const liftMesh2 = new THREE.Mesh(new THREE.BoxGeometry(lift2.w, TRACK_H, lift2.d), matTrampoline);
+      liftMesh2.position.set(lift2.x, lift2.minY, lift2.z); liftMesh2.castShadow = true; worldGroup.add(liftMesh2);
+      const liftSeg2 = { x: lift2.x, y: lift2.minY, z: lift2.z, w: lift2.w, d: lift2.d, rails: {} };
+      activeSegments.push(liftSeg2);
+      lifts.push({ mesh: liftMesh2, seg: liftSeg2, cfg: lift2 });
+
+      // === ЯРУС 3 (y = -1.8) — ТОЛЬКО жёлтый трамплин (без lift3) ===
+      addSeg({ x:  0.65, y: y3, z: -3.0, w: 2.8, d: 1.55, style: 'terracotta', rails: { front: true, back: true } });
+      addSeg({ x: -1.9,  y: y3, z: -3.0, w: 2.8, d: 1.55, style: 'wood',       rails: { front: true, left: true } });
+      addLemon(0.15, y3, -3.0);
+      addCheckpoint(3, 1.0, y3, -3.0);
+      addTransitionBeacon(3, -2.7, y3, -2.9, 0xf5b935);
+
+      const y4 = FLOOR_Y[3];
+      const trampCfg = { x: -2.7, y: y3, z: -2.8, vx: -0.4, vy: 5.7, vz: 1.6 };
+      const trampMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.14, 20), matTrampoline);
+      trampMesh.position.set(trampCfg.x, trampCfg.y + TRACK_H / 2 + 0.06, trampCfg.z);
+      worldGroup.add(trampMesh);
+      trampolines.push({ mesh: trampMesh, cfg: trampCfg, cooldown: 0 });
+
+      // === ЯРУС 4 (y = -0.6) — ТОЛЬКО жёлтая попрыгушка/кнопка (без lift4) ===
+      addSeg({ x: -3.0, y: y4, z: -1.6, w: 1.8, d: 2.1, style: 'terracotta', rails: { left: true, front: true } });
+      addSeg({ x: -3.0, y: y4, z:  2.05, w: 1.8, d: 2.1, style: 'turquoise', rails: { left: true, back: true } });
+      const ssCfg = { x: -3.0, y: y4, z: 0.22, w: 1.5, d: 2.15 };
+      const ssMesh = new THREE.Mesh(new THREE.BoxGeometry(ssCfg.w, TRACK_H, ssCfg.d), matMovingBridge);
+      ssMesh.position.set(ssCfg.x, ssCfg.y, ssCfg.z); ssMesh.castShadow = true; worldGroup.add(ssMesh);
+      const ssSeg = { x: ssCfg.x, y: ssCfg.y, z: ssCfg.z, w: ssCfg.w, d: ssCfg.d, rails: { left: true, right: true } };
+      activeSegments.push(ssSeg);
+      seesaws.push({ mesh: ssMesh, seg: ssSeg, cfg: ssCfg, angle: 0 });
+      addLemon(-3.0, y4, 0.22);
+      // Лишняя кнопка btn4Mesh удалена — оставлена только попрыгушка jumper45Cfg
+      addCheckpoint(4, -3.0, y4, -1.6);
+      addTransitionBeacon(4, -2.5, y4, 2.75, 0x36f5e0);
+
+      // Переход 4 -> 5: только жёлтая попрыгушка (lift4 удалён)
+      const y5 = FLOOR_Y[4];
+      const jumper45Cfg = { x: -2.4, y: y4, z: 2.8, vx: 1.45, vy: 5.5, vz: 0.0 };
+      const jumper45Mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.14, 20), matTrampoline);
+      jumper45Mesh.position.set(jumper45Cfg.x, jumper45Cfg.y + TRACK_H / 2 + 0.06, jumper45Cfg.z);
+      worldGroup.add(jumper45Mesh);
+      trampolines.push({ mesh: jumper45Mesh, cfg: jumper45Cfg, cooldown: 0 });
+
+      // Автоматические коричневые ворота на Ярусе 5 (цикл 5 с)
+      const g4Mesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 1.35), matGate);
+      g4Mesh.position.set(-1.3, y5 + TRACK_H / 2 + 0.45, 2.8); g4Mesh.castShadow = true; worldGroup.add(g4Mesh);
+      gates.push({ mesh: g4Mesh, baseY: y5 + TRACK_H / 2 + 0.45, x: -1.3, y: y5, z: 2.8, w: 0.22, d: 1.35, open: false });
+
+      // === ЯРУС 5 (y = +0.6) ===
+      addSeg({ x: -1.9, y: y5, z: 2.8, w: 1.9, d: 1.5, style: 'terracotta', rails: { left: true, back: true, front: true } });
+      addSeg({ x:  2.2, y: y5, z: 2.8, w: 2.4, d: 1.5, style: 'turquoise',  rails: { back: true, right: true } });
+      const drCfg = { x: 0.1, y: y5, z: 2.8, length: 2.4, gap: 0.34 };
+      const drGrp = new THREE.Group(); drGrp.position.set(drCfg.x, drCfg.y, drCfg.z);
+      for (const s of [-1, 1]) {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, drCfg.length, 10), matBrass);
+        rod.rotation.z = Math.PI / 2; rod.position.set(0, TRACK_H / 2, s * drCfg.gap / 2); drGrp.add(rod);
+      }
+      worldGroup.add(drGrp);
+      activeSegments.push({ x: drCfg.x, y: drCfg.y, z: drCfg.z, w: drCfg.length + 0.2, d: drCfg.gap + 0.5, rails: {} });
+      addLemon(0.1, y5, 2.8);
+
+      const wzCfg = { x: 2.2, y: y5, z: 2.8, w: 2.2, d: 1.5, fx: 0, fz: 2.8 };
+      const wzBox = new THREE.Mesh(new THREE.BoxGeometry(wzCfg.w, 0.65, wzCfg.d), matWindZone);
+      wzBox.position.set(wzCfg.x, wzCfg.y + TRACK_H / 2 + 0.32, wzCfg.z); worldGroup.add(wzBox);
+      windZones.push(wzCfg);
+      for (let i = 0; i < 12; i++) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.26), new THREE.MeshBasicMaterial({ color: 0x80f4ff, transparent: true, opacity: 0.78 }));
+        p.position.set(wzCfg.x + (Math.random() - 0.5) * wzCfg.w, wzCfg.y + TRACK_H / 2 + 0.2 + Math.random() * 0.38, wzCfg.z + (Math.random() - 0.5) * wzCfg.d);
+        worldGroup.add(p); windParticles.push({ mesh: p, wz: wzCfg });
+      }
+      addCheckpoint(5, -1.9, y5, 2.8);
+      addTransitionBeacon(5, 2.85, y5, 2.3, 0x36f5e0);
+
+      // === ЛИФТ 5 -> 6 ===
+      const y6 = FLOOR_Y[5];
+      const lift5 = { x: 2.85, z: 1.75, w: 1.6, d: 1.6, minY: y5, maxY: y6, speed: 1.1 };
+      const liftMesh5 = new THREE.Mesh(new THREE.BoxGeometry(lift5.w, TRACK_H, lift5.d), matLift);
+      liftMesh5.position.set(lift5.x, lift5.minY, lift5.z); liftMesh5.castShadow = true; worldGroup.add(liftMesh5);
+      const liftSeg5 = { x: lift5.x, y: lift5.minY, z: lift5.z, w: lift5.w, d: lift5.d, rails: {} };
+      activeSegments.push(liftSeg5);
+      lifts.push({ mesh: liftMesh5, seg: liftSeg5, cfg: lift5 });
+
+      // === ЯРУС 6 (y = +1.8) ===
+      addSeg({ x: 2.85, y: y6, z:  0.65, w: 1.65, d: 2.2, style: 'wood',       rails: { right: true } });
+      addSeg({ x: 2.85, y: y6, z: -1.45, w: 1.75, d: 2.2, style: 'terracotta', rails: { right: true, front: true } });
+      const magCfg = { x: 2.85, y: y6, z: -0.35, strength: 3.1, radius: 1.9 };
+      const magRing = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.068, 10, 22), matMagnet);
+      magRing.rotation.x = Math.PI / 2; magRing.position.set(magCfg.x, magCfg.y + TRACK_H / 2 + 0.08, magCfg.z);
+      worldGroup.add(magRing);
+      magnets.push({ mesh: magRing, cfg: magCfg });
+      addLemon(2.45, y6, -0.55);
+      addCheckpoint(6, 2.85, y6, 0.8);
+      addTransitionBeacon(6, 2.3, y6, -2.15, 0x36f5e0);
+
+      // === ЛИФТ 6 -> 7 ===
+      const y7 = FLOOR_Y[6];
+      const lift6 = { x: 2.15, z: -2.4, w: 1.6, d: 1.6, minY: y6, maxY: y7, speed: 1.2 };
+      const liftMesh6 = new THREE.Mesh(new THREE.BoxGeometry(lift6.w, TRACK_H, lift6.d), matLift);
+      liftMesh6.position.set(lift6.x, lift6.minY, lift6.z); liftMesh6.castShadow = true; worldGroup.add(liftMesh6);
+      const liftSeg6 = { x: lift6.x, y: lift6.minY, z: lift6.z, w: lift6.w, d: lift6.d, rails: {} };
+      activeSegments.push(liftSeg6);
+      lifts.push({ mesh: liftMesh6, seg: liftSeg6, cfg: lift6 });
+
+      // === ЯРУС 7 (y = +3.0) ===
+      addSeg({ x:  0.85, y: y7, z: -2.6, w: 1.85, d: 1.5, style: 'turquoise',  rails: { front: true, back: true } });
+      addSeg({ x: -2.35, y: y7, z: -2.6, w: 1.85, d: 1.5, style: 'terracotta', rails: { left: true, front: true, back: true } });
+      const ftCfg = { x: -0.75, y: y7, z: -2.6, w: 1.75, d: 1.35 };
+      const ftMesh = new THREE.Mesh(new THREE.BoxGeometry(ftCfg.w, TRACK_H, ftCfg.d), matFragile.clone());
+      ftMesh.position.set(ftCfg.x, ftCfg.y, ftCfg.z); ftMesh.castShadow = true; worldGroup.add(ftMesh);
+      const ftSeg = { x: ftCfg.x, y: ftCfg.y, z: ftCfg.z, w: ftCfg.w, d: ftCfg.d, rails: {}, active: true };
+      activeSegments.push(ftSeg);
+      fragileTiles.push({ mesh: ftMesh, seg: ftSeg, cfg: ftCfg, triggered: false, timer: 0, fallen: false, respawnTimer: 0 });
+      addLemon(-0.75, y7, -2.6);
+      addCheckpoint(7, 0.85, y7, -2.6);
+      addTransitionBeacon(7, -2.4, y7, -2.6, 0xa855f7);
+
+      // Односторонний портал: Ярус 7 -> 8 (ptB только точка выхода)
+      const y8 = FLOOR_Y[7];
+      const ptA = { x: -2.4, y: y7, z: -2.6, tx: -2.2, ty: y8, tz: 1.55, oneWay: true };
+      const ptB = { x: -2.2, y: y8, z: 1.55, tx: -2.4, ty: y7, tz: -2.6, isExit: true };
+      [ptA, ptB].forEach((pt) => {
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.068, 10, 22), matPortal);
+        arch.position.set(pt.x, pt.y + TRACK_H / 2 + 0.38, pt.z); worldGroup.add(arch);
+        portals.push({ mesh: arch, cfg: pt });
+      });
+
+      // === ЯРУС 8 (y = +4.2) ===
+      addSeg({ x: -2.2, y: y8, z: 1.55, w: 1.8, d: 1.5, style: 'turquoise', rails: { left: true, front: true, back: true } });
+      addSeg({ x: -0.1, y: y8, z: 1.55, w: 3.0, d: 1.5, style: 'wood',     rails: { front: true, back: true } });
+      addSeg({ x:  2.1, y: y8, z: 1.55, w: 2.0, d: 1.6, style: 'turquoise', rails: { front: true, back: true, right: true } });
+      addLemon(0.65, y8, 1.55);
+      addCheckpoint(8, -2.2, y8, 1.55);
+
+      const finishPos = new THREE.Vector3(2.1, y8 + TRACK_H / 2, 1.55);
+      const finishRingOuter = new THREE.Mesh(
+        new THREE.RingGeometry(0.38, 0.68, 32),
+        new THREE.MeshBasicMaterial({ color: 0x52f5a8, side: THREE.DoubleSide, transparent: true, opacity: 0.94 })
+      );
+      finishRingOuter.rotation.x = -Math.PI / 2; finishRingOuter.position.set(finishPos.x, finishPos.y + 0.02, finishPos.z); worldGroup.add(finishRingOuter);
+
+      const finishRingInner = new THREE.Mesh(
+        new THREE.RingGeometry(0.14, 0.32, 28),
+        new THREE.MeshBasicMaterial({ color: 0xf7d66a, side: THREE.DoubleSide, transparent: true, opacity: 0.96 })
+      );
+      finishRingInner.rotation.x = -Math.PI / 2; finishRingInner.position.set(finishPos.x, finishPos.y + 0.03, finishPos.z); worldGroup.add(finishRingInner);
+
+      const finishBeacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.56, 1.45, 24, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x4de89a, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+      );
+      finishBeacon.position.set(finishPos.x, finishPos.y + 0.72, finishPos.z); worldGroup.add(finishBeacon);
+
+      // ============================================================
+      // 6. ШАРИК И СОСТОЯНИЕ ИГРЫ
+      // ============================================================
+      const startPos = new THREE.Vector3(-2.0, y1 + TRACK_H / 2 + BALL_R + 0.04, 3.1);
+      const ballPos = startPos.clone();
+      const ballVel = new THREE.Vector3();
+      const respawnPos = startPos.clone();
+      let activeFloorY = y1;
+      let currentFloor = 1;
+      let portalCooldown = 0;
+      let gameWon = false;
+      const particles = [];
+
+      const ballMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(BALL_R, 28, 24),
+        new THREE.MeshStandardMaterial({ color: 0xf0f6fa, roughness: 0.12, metalness: 0.96 })
+      );
+      ballMesh.castShadow = true; ballMesh.receiveShadow = true;
+      sphereGroup.add(ballMesh);
+
+      // ============================================================
+      // 7. ПРЯМОЕ ВРАЩЕНИЕ ШАРА НА 360° ОДНИМ ПАЛЬЦЕМ / ЛКМ
+      // ============================================================
+      const EDGE_GUARD_PX = 32;
+      const ROT_SPEED = 0.0085;
+      const _camRight = new THREE.Vector3();
+      const _camUp = new THREE.Vector3();
+      const _camBack = new THREE.Vector3();
+      const _rotAxis = new THREE.Vector3();
+      let angVelX = 0, angVelY = 0;
+
+      let orbitTheta = 0.42;
+      let orbitPhi = 1.12;
+      let orbitDist = 23.5;
+      let targetOrbitDist = 23.5;
+      const camLookTarget = new THREE.Vector3(0, 0.2, 0);
+      const targetCamLook = new THREE.Vector3(0, 0.2, 0);
+      let targetOrbitTheta = orbitTheta;
+      let targetOrbitPhi = orbitPhi;
+      let settleTimer = 0;
+
+      function aimCameraAtPoint(x, y, z, floorNum) {
+        const safeX = Number.isFinite(x) ? x : 0;
+        const safeY = Number.isFinite(y) ? y : 0;
+        const safeZ = Number.isFinite(z) ? z : 0;
+        targetCamLook.set(safeX * 0.45, THREE.MathUtils.clamp(safeY * 0.55, -1.8, 3.6), safeZ * 0.45);
+        const horizAngle = Math.atan2(safeX, safeZ);
+        targetOrbitTheta = Number.isFinite(horizAngle) ? horizAngle + (floorNum >= 7 ? 0.35 : 0.18) : 0.42;
+        targetOrbitPhi = floorNum >= 7 ? 0.98 : 1.12;
+      }
+
+      function stabilizeAtPoint(pos, floorY, floorNum, clearSphere = false) {
+        ballPos.copy(pos);
+        ballVel.set(0, 0, 0);
+        activeFloorY = floorY;
+        angVelX = 0;
+        angVelY = 0;
+        settleTimer = 0.45;
+        if (clearSphere) {
+          sphereGroup.quaternion.identity();
+        }
+        aimCameraAtPoint(pos.x, floorY, pos.z, floorNum);
+      }
+
+      function rotateSphere360(dx, dy) {
+        camera.matrixWorld.extractBasis(_camRight, _camUp, _camBack);
+        _rotAxis.set(0, 0, 0).addScaledVector(_camUp, dx).addScaledVector(_camRight, dy);
+        const len = _rotAxis.length();
+        if (len > 0.0001) {
+          _rotAxis.divideScalar(len);
+          sphereGroup.rotateOnWorldAxis(_rotAxis, len * ROT_SPEED);
+        }
+        angVelX = 0;
+        angVelY = 0;
+      }
+
+      const keys = {};
+      window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+      let mouseBtn = -1, lastMX = 0, lastMY = 0;
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        mouseBtn = e.button;
+        lastMX = e.clientX;
+        lastMY = e.clientY;
+        angVelX = 0;
+        angVelY = 0;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (mouseBtn !== 0) return;
+        const dx = e.clientX - lastMX, dy = e.clientY - lastMY;
+        lastMX = e.clientX; lastMY = e.clientY;
+        rotateSphere360(dx, dy);
+      });
+      window.addEventListener('mouseup', () => { mouseBtn = -1; angVelX = 0; angVelY = 0; });
+
+      let lastTouchX = 0, lastTouchY = 0;
+      let singleTouchActive = false;
+      let pinchActive = false;
+      let pinchStartDist = 0;
+      let pinchStartOrbitDist = 23.5;
+
+      function getTouchDist(touches) {
+        return Math.hypot(
+          touches[0].clientX - touches[1].clientX,
+          touches[0].clientY - touches[1].clientY
+        );
+      }
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          singleTouchActive = false;
+          pinchActive = true;
+          pinchStartDist = Math.max(1, getTouchDist(e.touches));
+          pinchStartOrbitDist = targetOrbitDist;
+          angVelX = 0;
+          angVelY = 0;
+          return;
+        }
+        if (e.touches.length === 1) {
+          pinchActive = false;
+          const tx = e.touches[0].clientX;
+          if (tx < EDGE_GUARD_PX || tx > window.innerWidth - EDGE_GUARD_PX) {
+            singleTouchActive = false;
+            return;
+          }
+          singleTouchActive = true;
+          lastTouchX = tx;
+          lastTouchY = e.touches[0].clientY;
+          angVelX = 0;
+          angVelY = 0;
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (e.touches.length === 2 && pinchActive) {
+          const dist = Math.max(1, getTouchDist(e.touches));
+          const scale = pinchStartDist / dist;
+          targetOrbitDist = THREE.MathUtils.clamp(pinchStartOrbitDist * scale, 11.0, 36.0);
+          return;
+        }
+        if (e.touches.length === 1 && singleTouchActive) {
+          const dx = e.touches[0].clientX - lastTouchX, dy = e.touches[0].clientY - lastTouchY;
+          lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY;
+          rotateSphere360(dx, dy);
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', (e) => {
+        if (e.touches.length === 2) {
+          pinchActive = true;
+          pinchStartDist = Math.max(1, getTouchDist(e.touches));
+          pinchStartOrbitDist = targetOrbitDist;
+          singleTouchActive = false;
+        } else if (e.touches.length === 1) {
+          pinchActive = false;
+          const tx = e.touches[0].clientX;
+          if (tx < EDGE_GUARD_PX || tx > window.innerWidth - EDGE_GUARD_PX) {
+            singleTouchActive = false;
+            return;
+          }
+          singleTouchActive = true;
+          lastTouchX = tx;
+          lastTouchY = e.touches[0].clientY;
+        } else {
+          pinchActive = false;
+          singleTouchActive = false;
+        }
+        angVelX = 0;
+        angVelY = 0;
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        targetOrbitDist = THREE.MathUtils.clamp(targetOrbitDist + e.deltaY * 0.015, 11.0, 36.0);
+      }, { passive: false });
+
+      // ============================================================
+      // 8. HUD И ЭФФЕКТЫ
+      // ============================================================
+      const floorBadge = document.getElementById('floor-badge');
+      const progressBar = document.getElementById('progress-bar');
+      const lemonText = document.getElementById('lemon-text');
+      const btnReset = document.getElementById('btn-reset');
+      const respawnFlash = document.getElementById('respawn-flash');
+      const victoryModal = document.getElementById('victory-modal');
+      const victoryLemons = document.getElementById('victory-lemons');
+      const btnPlayAgain = document.getElementById('btn-play-again');
+      const exitModal = document.getElementById('exit-modal');
+      const btnExitNo = document.getElementById('btn-exit-no');
+      const btnExitYes = document.getElementById('btn-exit-yes');
+
+      // ============================================================
+      // 8.1 АВТОСОХРАНЕНИЕ В LOCALSTORAGE И ЗАЩИТА ОТ ВЫХОДА
+      // ============================================================
+      const SAVE_KEY = 'murcia_tower_v21_v5_save';
+      let lastSaveTime = 0;
+
+      function saveProgress() {
+        try {
+          const cpIdx = checkpoints.reduce((acc, cp, idx) => (cp.reached ? idx : acc), 0);
+          const data = {
+            floor: currentFloor,
+            lemonsCollected: lemons.map((l) => l.collected),
+            ballPos: { x: ballPos.x, y: ballPos.y, z: ballPos.z },
+            checkpointIndex: cpIdx,
+            gameWon: gameWon
+          };
+          localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+        } catch (err) {
+          // Игнорируем ограничения localStorage
+        }
+      }
+
+      function loadProgress() {
+        try {
+          const raw = localStorage.getItem(SAVE_KEY);
+          if (!raw) return false;
+          const data = JSON.parse(raw);
+          if (!data || typeof data.floor !== 'number') return false;
+
+          currentFloor = THREE.MathUtils.clamp(data.floor, 1, 8);
+          gameWon = Boolean(data.gameWon);
+
+          const cpIdx = typeof data.checkpointIndex === 'number'
+            ? THREE.MathUtils.clamp(data.checkpointIndex, 0, checkpoints.length - 1)
+            : 0;
+          checkpoints.forEach((cp, i) => {
+            const reached = i <= cpIdx;
+            cp.reached = reached;
+            cp.ring.material.color.setHex(reached ? 0x52f2a7 : 0xdcb056);
+            cp.ring.material.emissive.setHex(reached ? 0x1f8050 : 0x3b2a0a);
+          });
+          const activeCp = checkpoints[cpIdx];
+          if (activeCp) {
+            activeFloorY = activeCp.floorY;
+            respawnPos.set(activeCp.pos.x, activeCp.pos.y + BALL_R + 0.05, activeCp.pos.z);
+          }
+
+          if (data.ballPos && Number.isFinite(data.ballPos.x) && Number.isFinite(data.ballPos.y) && Number.isFinite(data.ballPos.z)) {
+            ballPos.set(data.ballPos.x, data.ballPos.y, data.ballPos.z);
+          } else {
+            ballPos.copy(respawnPos);
+          }
+          stabilizeAtPoint(ballPos, activeFloorY, currentFloor, true);
+
+          if (Array.isArray(data.lemonsCollected)) {
+            lemons.forEach((l, i) => {
+              const col = Boolean(data.lemonsCollected[i]);
+              l.collected = col;
+              l.mesh.visible = !col;
+            });
+          }
+
+          updateHUD();
+          if (gameWon) {
+            victoryLemons.textContent = `${lemons.filter((l) => l.collected).length} / 8`;
+            victoryModal.classList.remove('hidden');
+            victoryModal.classList.add('flex');
+          }
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      function clearSavedProgress() {
+        try {
+          localStorage.removeItem(SAVE_KEY);
+        } catch (err) {
+          // ignore
+        }
+      }
+
+      try {
+        history.pushState({ gameActive: true }, '');
+      } catch (err) {
+        // ignore
+      }
+
+      function showExitModal() {
+        saveProgress();
+        exitModal.classList.remove('hidden');
+        exitModal.classList.add('flex');
+      }
+
+      window.addEventListener('popstate', () => {
+        showExitModal();
+      });
+
+      window.addEventListener('beforeunload', (e) => {
+        saveProgress();
+        e.preventDefault();
+        e.returnValue = '';
+      });
+
+      window.addEventListener('pagehide', () => saveProgress());
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') saveProgress();
+      });
+
+      btnExitNo.addEventListener('click', () => {
+        exitModal.classList.add('hidden');
+        exitModal.classList.remove('flex');
+        try {
+          history.pushState({ gameActive: true }, '');
+        } catch (err) {
+          // ignore
+        }
+      });
+
+      btnExitYes.addEventListener('click', () => {
+        saveProgress();
+        exitModal.classList.add('hidden');
+        exitModal.classList.remove('flex');
+        history.back();
+      });
+
+      function updateHUD() {
+        const collected = lemons.filter((l) => l.collected).length;
+        floorBadge.textContent = `Ярус ${currentFloor} / 8`;
+        progressBar.style.width = `${(currentFloor / 8) * 100}%`;
+        lemonText.textContent = `${collected} / 8`;
+      }
+
+      function spawnBurst(pos, hex, count = 16) {
+        for (let i = 0; i < count; i++) {
+          const p = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: hex }));
+          p.position.copy(pos);
+          const a = Math.random() * Math.PI * 2, sp = 1.0 + Math.random() * 2.2;
+          sphereGroup.add(p);
+          particles.push({ mesh: p, vel: new THREE.Vector3(Math.cos(a) * sp, 1.4 + Math.random() * 2.1, Math.sin(a) * sp), life: 0.65 });
+        }
+      }
+
+      function instantRespawn() {
+        stabilizeAtPoint(respawnPos, activeFloorY, currentFloor, true);
+        respawnFlash.style.opacity = '1';
+        setTimeout(() => { respawnFlash.style.opacity = '0'; }, 220);
+        showToast(`Возврат на ярус ${currentFloor} (лимоны сохранены)`);
+      }
+
+      function resetAll() {
+        clearSavedProgress();
+        gameWon = false; currentFloor = 1; activeFloorY = y1; portalCooldown = 0;
+        respawnPos.copy(startPos);
+        stabilizeAtPoint(startPos, y1, 1, true);
+        checkpoints.forEach((cp, i) => {
+          cp.reached = i === 0;
+          cp.ring.material.color.setHex(i === 0 ? 0x52f2a7 : 0xdcb056);
+          cp.ring.material.emissive.setHex(i === 0 ? 0x1f8050 : 0x3b2a0a);
+        });
+        lemons.forEach((l) => { l.collected = false; l.mesh.visible = true; });
+        buttons.forEach((b) => { b.pressed = false; b.mesh.position.y = b.y + TRACK_H / 2 + 0.045; });
+        gates.forEach((g) => { g.open = false; g.mesh.position.y = g.baseY; });
+        fragileTiles.forEach((ft) => {
+          ft.triggered = false; ft.timer = 0; ft.fallen = false; ft.respawnTimer = 0;
+          ft.seg.active = true; ft.mesh.visible = true; ft.mesh.position.set(ft.cfg.x, ft.cfg.y, ft.cfg.z);
+        });
+        victoryModal.classList.add('hidden'); victoryModal.classList.remove('flex');
+        updateHUD();
+      }
+
+      btnReset.addEventListener('click', () => { resetAll(); showToast('Сброшено на 1 ярус'); });
+      btnPlayAgain.addEventListener('click', () => resetAll());
+
+      // ============================================================
+      // 9. ФИЗИКА И СТАБИЛЬНЫЕ ПОДВИЖНЫЕ ПЛАТФОРМЫ
+      // ============================================================
+      function stepPhysics(dt) {
+        const subSteps = 8, h = dt / subSteps;
+        const localG = new THREE.Vector3(0, -19.0, 0).applyQuaternion(sphereGroup.quaternion.clone().invert());
+        if (portalCooldown > 0) portalCooldown -= dt;
+        if (settleTimer > 0) {
+          settleTimer = Math.max(0, settleTimer - dt);
+          ballVel.multiplyScalar(0.65);
+        }
+
+        for (let s = 0; s < subSteps; s++) {
+          ballVel.addScaledVector(localG, h);
+
+          for (const wz of windZones) {
+            if (Math.abs(ballPos.x - wz.x) < wz.w / 2 && Math.abs(ballPos.z - wz.z) < wz.d / 2 && Math.abs(ballPos.y - (wz.y + TRACK_H / 2)) < 0.72) {
+              ballVel.x += wz.fx * h; ballVel.z += wz.fz * h;
+            }
+          }
+
+          for (const mg of magnets) {
+            const dx = mg.cfg.x - ballPos.x, dz = mg.cfg.z - ballPos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.14 && dist < mg.cfg.radius && Math.abs(ballPos.y - (mg.cfg.y + TRACK_H / 2)) < 0.85) {
+              const pull = mg.cfg.strength * (1 - dist / mg.cfg.radius);
+              ballVel.x += (dx / dist) * pull * h;
+              ballVel.z += (dz / dist) * pull * h;
+            }
+          }
+
+          ballVel.x *= Math.pow(0.994, h * 60);
+          ballVel.z *= Math.pow(0.994, h * 60);
+          ballPos.addScaledVector(ballVel, h);
+
+          for (let i = 0; i < activeSegments.length; i++) {
+            const seg = activeSegments[i];
+            if (seg.active === false) continue;
+            const hw = seg.w / 2, hd = seg.d / 2, top = seg.y + TRACK_H / 2;
+            const dx = ballPos.x - seg.x, dz = ballPos.z - seg.z;
+            if (Math.abs(dx) <= hw + BALL_R * 0.4 && Math.abs(dz) <= hd + BALL_R * 0.4) {
+              if (ballPos.y - BALL_R < top && ballPos.y > top - TRACK_H - 0.5) {
+                ballPos.y = top + BALL_R;
+                if (ballVel.y < 0) ballVel.y = -ballVel.y * 0.08;
+              }
+              if (ballPos.y < top + RAIL_H + BALL_R && ballPos.y > top - 0.15) {
+                const r = seg.rails || {};
+                if (r.front) { const wz = -hd + RAIL_T + BALL_R; if (dz < wz) { ballPos.z = seg.z + wz; if (ballVel.z < 0) ballVel.z = -ballVel.z * 0.18; } }
+                if (r.back)  { const wz = hd - RAIL_T - BALL_R;  if (dz > wz) { ballPos.z = seg.z + wz; if (ballVel.z > 0) ballVel.z = -ballVel.z * 0.18; } }
+                if (r.left)  { const wx = -hw + RAIL_T + BALL_R; if (dx < wx) { ballPos.x = seg.x + wx; if (ballVel.x < 0) ballVel.x = -ballVel.x * 0.18; } }
+                if (r.right) { const wx = hw - RAIL_T - BALL_R;  if (dx > wx) { ballPos.x = seg.x + wx; if (ballVel.x > 0) ballVel.x = -ballVel.x * 0.18; } }
+              }
+            }
+          }
+
+          for (const g of gates) {
+            if (g.open) continue;
+            const gx = ballPos.x - g.x, gz = ballPos.z - g.z;
+            if (Math.abs(gz) < g.d / 2 + BALL_R && Math.abs(ballPos.y - g.y) < 1.1) {
+              const lim = g.w / 2 + BALL_R;
+              if (Math.abs(gx) < lim) { ballPos.x = g.x + (gx >= 0 ? lim : -lim); ballVel.x = -ballVel.x * 0.45; }
+            }
+          }
+        }
+
+        if (ballPos.y < activeFloorY - 1.35) instantRespawn();
+
+        trampolines.forEach((tr) => {
+          if (tr.cooldown > 0) tr.cooldown -= dt;
+          if (tr.cooldown <= 0 && Math.hypot(ballPos.x - tr.cfg.x, ballPos.z - tr.cfg.z) < 0.54 && Math.abs(ballPos.y - (tr.cfg.y + TRACK_H / 2 + BALL_R)) < 0.35) {
+            ballVel.set(tr.cfg.vx, tr.cfg.vy, tr.cfg.vz);
+            tr.cooldown = 0.7;
+            spawnBurst(tr.mesh.position, 0xfad824, 12);
+            showToast('Прыжок вверх!');
+          }
+        });
+
+        fragileTiles.forEach((ft) => {
+          if (ft.fallen) {
+            ft.respawnTimer += dt;
+            if (ft.respawnTimer > 2.0) {
+              ft.fallen = false; ft.triggered = false; ft.timer = 0; ft.respawnTimer = 0;
+              ft.seg.active = true; ft.mesh.visible = true; ft.mesh.position.set(ft.cfg.x, ft.cfg.y, ft.cfg.z);
+            }
+            return;
+          }
+          if (!ft.triggered && Math.abs(ballPos.x - ft.cfg.x) < ft.cfg.w / 2 && Math.abs(ballPos.z - ft.cfg.z) < ft.cfg.d / 2 && Math.abs(ballPos.y - (ft.cfg.y + TRACK_H / 2 + BALL_R)) < 0.32) {
+            ft.triggered = true;
+          }
+          if (ft.triggered) {
+            ft.timer += dt;
+            ft.mesh.position.x = ft.cfg.x + (Math.random() - 0.5) * 0.08;
+            if (ft.timer > 1.25) {
+              ft.fallen = true; ft.seg.active = false; ft.mesh.visible = false;
+              spawnBurst(ft.mesh.position, 0xc29378, 8);
+            }
+          }
+        });
+
+        if (portalCooldown <= 0) {
+          portals.forEach((pt) => {
+            if (pt.cfg.isExit) return;
+            if (Math.hypot(ballPos.x - pt.cfg.x, ballPos.z - pt.cfg.z) < 0.52 && Math.abs(ballPos.y - (pt.cfg.y + TRACK_H / 2 + BALL_R)) < 0.65) {
+              spawnBurst(ballPos, 0xa855f7, 12);
+              const destPos = new THREE.Vector3(pt.cfg.tx, pt.cfg.ty + TRACK_H / 2 + BALL_R + 0.08, pt.cfg.tz);
+              const destFloor = pt.cfg.ty >= y8 - 0.1 ? 8 : 7;
+              currentFloor = Math.max(currentFloor, destFloor);
+              respawnPos.copy(destPos);
+              stabilizeAtPoint(destPos, pt.cfg.ty, destFloor, true);
+              portalCooldown = 1.4;
+              updateHUD();
+              saveProgress();
+              spawnBurst(ballPos, 0xa855f7, 12);
+              showToast('Портал!');
+            }
+          });
+        }
+
+        buttons.forEach((b) => {
+          if (b.pressed) return;
+          if (Math.hypot(ballPos.x - b.x, ballPos.z - b.z) < 0.48 && Math.abs(ballPos.y - (b.y + TRACK_H / 2 + BALL_R)) < 0.45) {
+            b.pressed = true;
+            b.mesh.position.y = b.y + TRACK_H / 2 + 0.01;
+            spawnBurst(b.mesh.position, 0xfad824, 14);
+            showToast('Попрыгушка активирована!');
+          }
+        });
+
+        checkpoints.forEach((cp) => {
+          if (cp.reached) return;
+          if (Math.hypot(ballPos.x - cp.pos.x, ballPos.z - cp.pos.z) < 0.72 && Math.abs(ballPos.y - (cp.pos.y + BALL_R)) < 0.65) {
+            cp.reached = true;
+            currentFloor = Math.max(currentFloor, cp.floorNum);
+            activeFloorY = cp.floorY;
+            respawnPos.set(cp.pos.x, cp.pos.y + BALL_R + 0.05, cp.pos.z);
+            cp.ring.material.color.setHex(0x52f2a7); cp.ring.material.emissive.setHex(0x1f8050);
+            spawnBurst(cp.pos, 0x52f2a7, 14);
+            showToast(`Ярус ${cp.floorNum} достигнут!`);
+            updateHUD();
+            saveProgress();
+          }
+        });
+
+        lemons.forEach((l) => {
+          if (l.collected) return;
+          if (ballPos.distanceTo(l.mesh.position) < 0.64) {
+            l.collected = true; l.mesh.visible = false;
+            spawnBurst(l.mesh.position, 0xfad824, 14);
+            showToast('🍋 Лимон собран!');
+            updateHUD();
+            saveProgress();
+          }
+        });
+
+        const reachedCount = checkpoints.filter((cp) => cp.reached).length;
+        if (!gameWon && (currentFloor >= 7 || reachedCount >= 7) && Math.hypot(ballPos.x - finishPos.x, ballPos.z - finishPos.z) < 0.7 && Math.abs(ballPos.y - (finishPos.y + BALL_R)) < 0.6) {
+          gameWon = true;
+          ballVel.set(0, 0, 0);
+          spawnBurst(finishPos, 0x5df2a7, 32);
+          updateHUD();
+          saveProgress();
+          victoryLemons.textContent = `${lemons.filter((l) => l.collected).length} / 8`;
+          victoryModal.classList.remove('hidden'); victoryModal.classList.add('flex');
+        }
+
+        ballMesh.position.copy(ballPos);
+        ballMesh.rotation.z -= ballVel.x * dt * 2.3;
+        ballMesh.rotation.x += ballVel.z * dt * 2.3;
+      }
+
+      // ============================================================
+      // 10. ЦИКЛ РЕНДЕРА
+      // ============================================================
+      function onResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+      }
+      window.addEventListener('resize', onResize);
+      onResize();
+
+      let lastTime = performance.now();
+      let simTime = 0;
+      const targetCam = new THREE.Vector3();
+
+      function updateLiftsAndGates(dt) {
+        simTime += dt;
+
+        lifts.forEach((lf, idx) => {
+          const t = 0.5 - 0.5 * Math.cos(simTime * lf.cfg.speed + idx * 0.9);
+          const cy = THREE.MathUtils.lerp(lf.cfg.minY, lf.cfg.maxY, t);
+          const prevY = lf.seg.y;
+          const dy = cy - prevY;
+
+          lf.mesh.position.y = cy;
+          lf.seg.y = cy;
+
+          const onLift =
+            Math.abs(ballPos.x - lf.cfg.x) <= lf.cfg.w * 0.52 &&
+            Math.abs(ballPos.z - lf.cfg.z) <= lf.cfg.d * 0.52 &&
+            Math.abs(ballPos.y - (prevY + TRACK_H * 0.5 + BALL_R)) < 0.25;
+
+          if (onLift) {
+            ballPos.y += dy;
+            ballVel.y = 0;
+          }
+        });
+
+        const gateT = 0.5 - 0.5 * Math.cos((simTime / 5) * Math.PI * 2);
+        gates.forEach((g) => {
+          const targetGateY = g.baseY + gateT * 1.45;
+          g.mesh.position.y = THREE.MathUtils.lerp(g.mesh.position.y, targetGateY, Math.min(1, dt * 10));
+          g.open = gateT > 0.65;
+        });
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        try {
+          const dt = Math.min((now - lastTime) / 1000, 0.05);
+          lastTime = now;
+
+          seesaws.forEach((ss) => {
+            const onIt = Math.abs(ballPos.x - ss.cfg.x) < ss.cfg.w / 2 && Math.abs(ballPos.z - ss.cfg.z) < ss.cfg.d / 2 && Math.abs(ballPos.y - (ss.cfg.y + TRACK_H / 2 + BALL_R)) < 0.45;
+            const targetA = onIt ? THREE.MathUtils.clamp((ss.cfg.z - ballPos.z) * 0.14, -0.2, 0.2) : 0;
+            ss.angle = THREE.MathUtils.lerp(ss.angle, targetA, Math.min(1, dt * 6));
+            ss.mesh.rotation.x = ss.angle;
+          });
+
+          windParticles.forEach(({ mesh, wz }) => {
+            mesh.position.z += wz.fz * dt * 0.55;
+            if (mesh.position.z > wz.z + wz.d / 2) mesh.position.z = wz.z - wz.d / 2;
+          });
+
+          magnets.forEach((mg) => mg.mesh.scale.setScalar(1 + Math.sin(now * 0.006) * 0.1));
+          portals.forEach((pt) => pt.mesh.rotation.z += dt * 1.4);
+
+          floorBeacons.forEach((fb) => {
+            const active = fb.floorNum === currentFloor;
+            fb.mesh.material.opacity = active ? 0.55 + Math.sin(now * 0.008) * 0.35 : 0.12;
+            fb.mesh.scale.setScalar(active ? 1 + Math.sin(now * 0.006) * 0.16 : 0.9);
+          });
+
+          const kSpeed = 1.65 * dt;
+          camera.matrixWorld.extractBasis(_camRight, _camUp, _camBack);
+          if (keys['ArrowUp'] || keys['KeyW'])    sphereGroup.rotateOnWorldAxis(_camRight, -kSpeed);
+          if (keys['ArrowDown'] || keys['KeyS'])  sphereGroup.rotateOnWorldAxis(_camRight,  kSpeed);
+          if (keys['ArrowLeft'] || keys['KeyA'])  sphereGroup.rotateOnWorldAxis(_camUp,    -kSpeed);
+          if (keys['ArrowRight'] || keys['KeyD']) sphereGroup.rotateOnWorldAxis(_camUp,     kSpeed);
+          angVelX = 0;
+          angVelY = 0;
+
+          if (!gameWon) {
+            updateLiftsAndGates(dt);
+            stepPhysics(dt);
+            if (now - lastSaveTime > 1000) {
+              lastSaveTime = now;
+              saveProgress();
+            }
+          }
+
+          lemons.forEach((l, i) => {
+            if (!l.collected) { l.mesh.rotation.y += dt * 2.2; l.mesh.position.y = l.baseY + Math.sin(now * 0.004 + i) * 0.06; }
+          });
+          finishRingOuter.scale.setScalar(1 + Math.sin(now * 0.005) * 0.1);
+          finishRingInner.scale.setScalar(1 + Math.cos(now * 0.006) * 0.08);
+          finishBeacon.rotation.y += dt * 0.9;
+
+          for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.life -= dt; p.vel.y -= 6.5 * dt;
+            p.mesh.position.addScaledVector(p.vel, dt);
+            p.mesh.scale.setScalar(Math.max(0.01, p.life));
+            if (p.life <= 0) { sphereGroup.remove(p.mesh); particles.splice(i, 1); }
+          }
+
+          orbitDist = THREE.MathUtils.lerp(orbitDist, targetOrbitDist, Math.min(1, dt * 5));
+          orbitTheta = THREE.MathUtils.lerp(orbitTheta, targetOrbitTheta, Math.min(1, dt * 5));
+          orbitPhi = THREE.MathUtils.lerp(orbitPhi, targetOrbitPhi, Math.min(1, dt * 5));
+          camLookTarget.lerp(targetCamLook, Math.min(1, dt * 6));
+          targetCam.set(
+            camLookTarget.x + orbitDist * Math.sin(orbitPhi) * Math.sin(orbitTheta),
+            camLookTarget.y + orbitDist * Math.cos(orbitPhi),
+            camLookTarget.z + orbitDist * Math.sin(orbitPhi) * Math.cos(orbitTheta)
+          );
+          camera.position.lerp(targetCam, Math.min(1, dt * 6));
+          camera.lookAt(camLookTarget);
+
+          renderer.render(scene, camera);
+        } catch (err) {
+          console.error('Render loop error:', err);
+          showToast('Ошибка рендера, попробуйте сброс');
+        }
+      }
+
+      const introModal = document.getElementById('intro-modal');
+      const btnStartGame = document.getElementById('btn-start-game');
+      if (btnStartGame && introModal) {
+        btnStartGame.addEventListener('click', () => {
+          introModal.classList.add('hidden');
+          introModal.classList.remove('flex');
+        });
+      }
+
+      window.onload = () => {
+        try {
+          if (loadProgress()) {
+            showToast(`Прогресс восстановлен: ярус ${currentFloor}`);
+          } else {
+            updateHUD();
+          }
+          requestAnimationFrame(animate);
+        } catch (err) {
+          console.error('Initialization error:', err);
+          showToast('Ошибка инициализации');
+          updateHUD();
+          requestAnimationFrame(animate);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
